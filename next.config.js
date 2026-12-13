@@ -15,13 +15,6 @@ const csp = [
 const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
-  // /api/tümsandiklar (Türkçe karakterli) adresi, /api/tumsandiklar'a yönlenir
-  async rewrites() {
-    return [
-      { source: "/api/tümsandiklar", destination: "/api/tumsandiklar" },
-      { source: "/api/t%C3%BCmsandiklar", destination: "/api/tumsandiklar" },
-    ];
-  },
   async headers() {
     return [
       {
