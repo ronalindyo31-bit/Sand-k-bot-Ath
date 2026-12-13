@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
-import { resolveUser } from "../lib/linktoken";
+import { resolveUser } from "../lib/linkToken";
 
 const DEFAULT_DUR = 120;
 const MAX_DUR = 900;
