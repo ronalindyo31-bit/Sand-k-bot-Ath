@@ -23,7 +23,6 @@ function leftOf(b, now) {
 const RING_R = 27;
 const RING_C = 2 * Math.PI * RING_R;
 
-// Erişim süresi: 1 günden fazlaysa "12g 4s 10dk", altındaysa saniye saniye "04:12:09"
 function fmtAccess(sec) {
   const s = Math.max(0, Math.floor(sec));
   const d = Math.floor(s / 86400);
@@ -44,7 +43,15 @@ function Ring({ left, total, ended }) {
   return (
     <svg className="ring" viewBox="0 0 64 64" role="img" aria-label={ended ? "Sandık bitti" : `${fmt(left)} kaldı`}>
       <circle className="track" cx="32" cy="32" r={RING_R} />
-      <circle className={`arc${urgent ? " urgent" : ""}`} cx="32" cy="32" r={RING_R} transform="rotate(-90 32 32)" strokeDasharray={RING_C} strokeDashoffset={RING_C * (1 - p)} />
+      <circle
+        className={`arc${urgent ? " urgent" : ""}`}
+        cx="32"
+        cy="32"
+        r={RING_R}
+        transform="rotate(-90 32 32)"
+        strokeDasharray={RING_C}
+        strokeDashoffset={RING_C * (1 - p)}
+      />
       <text className={urgent ? "urgent" : ""} x="32" y={ended ? 36 : 37} style={ended ? { fontSize: 12 } : undefined}>
         {ended ? "bitti" : fmt(left)}
       </text>
@@ -69,19 +76,53 @@ function safeLive(b) {
 }
 
 const CONTACTS = [
-  ["E", "@eymenmenemenb8282", "TikTok profiline git", "https://www.tiktok.com/@eymenmenemenb8282"],
-  ["K", "@khabib67", "Telegram yönetici", "https://t.me/khabib67"],
-  ["T", "erayfreerealtime67", "Telegram kanalı", "https://t.me/erayfreerealtime67"],
+  {
+    letter: "E",
+    name: "TT eraybabuss_her_yerde",
+    sub: "TikTok profiline git",
+    href: "https://www.tiktok.com/@eraybabuss_her_yerde",
+    img: "/tt-profile.png",
+  },
+  {
+    letter: "K",
+    name: "@khabib67",
+    sub: "Telegram yönetici",
+    href: "https://t.me/khabib67",
+    img: "/tg-admin.jpg",
+  },
+  {
+    letter: "T",
+    name: "erayfreerealtime67",
+    sub: "Telegram kanalı",
+    href: "https://t.me/erayfreerealtime67",
+    img: "/tg-channel.jpg",
+  },
 ];
+
+function ContactAvatar({ item }) {
+  const [imgErr, setImgErr] = useState(false);
+  return (
+    <span className="avatar">
+      {!imgErr && item.img ? (
+        <img src={item.img} alt={item.name} onError={() => setImgErr(true)} />
+      ) : (
+        item.letter
+      )}
+    </span>
+  );
+}
 
 function Contact() {
   return (
     <div className="contact">
       <h3>Bot kiralama iletişim</h3>
-      {CONTACTS.map(([letter, name, sub, href]) => (
-        <a key={href} href={href} target="_blank" rel="noreferrer">
-          <span className="avatar">{letter}</span>
-          <span className="cinfo"><b>{name}</b><small>{sub}</small></span>
+      {CONTACTS.map((item) => (
+        <a key={item.href} href={item.href} target="_blank" rel="noreferrer">
+          <ContactAvatar item={item} />
+          <span className="cinfo">
+            <b>{item.name}</b>
+            <small>{item.sub}</small>
+          </span>
           <span>Aç</span>
         </a>
       ))}
@@ -105,6 +146,8 @@ function Home() {
   const [expires, setExpires] = useState(null);
   const [isFree, setIsFree] = useState(false);
   const [nextFree, setNextFree] = useState(null);
+  const [announcement, setAnnouncement] = useState("");
+  const [maintenance, setMaintenance] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [redirecting, setRedirecting] = useState(false);
   const [targetUser, setTargetUser] = useState("");
@@ -124,6 +167,8 @@ function Home() {
     fetch(`/api/check?key=${encodeURIComponent(k || "")}`, { cache: "no-store" })
       .then((r) => r.json())
       .then((data) => {
+        setAnnouncement(data.announcement || "");
+        setMaintenance(Boolean(data.maintenance));
         setIsAuthorized(data.ok);
         setIsFree(!!data.free);
         if (data.ok) {
@@ -135,8 +180,11 @@ function Home() {
           }
         } else {
           if (data.nextFree) setNextFree(Number(data.nextFree));
-          if (k && data.revoked) {
-            // Daha önce giriş yapılmış key düştüyse: süresi bitti
+          if (data.maintenance) {
+            setKeyErr("Sistem şu an bakımda. Lütfen biraz sonra tekrar dene.");
+          } else if (data.paused) {
+            setKeyErr("Bu key yönetici tarafından geçici olarak duraklatıldı.");
+          } else if (k && data.revoked) {
             if (k === keyRef.current) setExpired(true);
             else setKeyErr("Key geçersiz. Kontrol edip tekrar dene.");
           }
@@ -160,7 +208,7 @@ function Home() {
     const u = resolveUser(searchParams.get("u"));
     if (u) setTargetUser(u);
     verify(k, u);
-    const t = setInterval(() => verify(keyRef.current, u), 180000); // 3 dk'da bir: takipten çıkan hızlı düşer
+    const t = setInterval(() => verify(keyRef.current, u), 180000);
     return () => clearInterval(t);
   }, [searchParams]);
 
@@ -172,7 +220,6 @@ function Home() {
     verify(k, resolveUser(searchParams.get("u")));
   };
 
-  // Erişim süresi bitince kilit ekranına dön
   useEffect(() => {
     if (isAuthorized && expires && now >= expires) {
       setIsAuthorized(false);
@@ -188,9 +235,9 @@ function Home() {
     try {
       const opts = { cache: "no-store", headers: { "x-access-key": keyRef.current } };
       const [r1, r2, r3] = await Promise.all([
-        fetch("/api/boxes?limit=60", opts),
-        fetch("/api/mor?limit=60", opts),
-        fetch("/api/tumsandiklar?limit=60", opts),
+        fetch("/api/sandik?kind=boxes&limit=60", opts),
+        fetch("/api/sandik?kind=mor&limit=60", opts),
+        fetch("/api/sandik?kind=all&limit=60", opts),
       ]);
       if (r1.status === 401) {
         verify(keyRef.current);
@@ -238,11 +285,19 @@ function Home() {
     return (
       <div className="app center">
         <div className="panel">
-          <h2>{expired ? "Key süresi bitti" : "Giriş için key gerekli"}</h2>
+          {announcement && (
+            <div style={{ background: "#2b1d3b", border: "1px solid #6b3452", borderRadius: 10, padding: "10px 12px", marginBottom: 14, fontSize: "0.9rem", color: "#ffe8c2" }}>
+              📢 {announcement}
+            </div>
+          )}
+          <h2>{maintenance ? "Bakım Modu" : expired ? "Key süresi bitti" : "Giriş için key gerekli"}</h2>
           <p>{expired ? "Tekrar almak için aşağıdan iletişime geç." : "Key almak için aşağıdan iletişime geç."}</p>
           {keyErr && <p style={{ color: "#f87171" }}>{keyErr}</p>}
           {nextFree && (
-            <p>Sonraki ücretsiz pencere: <b>{new Date(nextFree * 1000).toLocaleString("tr-TR", { dateStyle: "medium", timeStyle: "short" })}</b></p>
+            <p>
+              Sonraki ücretsiz pencere:{" "}
+              <b>{new Date(nextFree * 1000).toLocaleString("tr-TR", { dateStyle: "medium", timeStyle: "short" })}</b>
+            </p>
           )}
           <input
             className="idbox"
@@ -272,6 +327,7 @@ function Home() {
 
   return (
     <div className="app">
+      {announcement && <div className="announce-bar">📢 {announcement}</div>}
       <div className="top">
         <div className="bar">
           <div className="brand">
@@ -279,7 +335,12 @@ function Home() {
             <h1>Sandık</h1>
           </div>
           {accessLeft != null && (
-            <button className={`access ${tone}`} onClick={() => setSheetOpen((o) => !o)} aria-expanded={sheetOpen} aria-label="Erişim süresi">
+            <button
+              className={`access ${tone}`}
+              onClick={() => setSheetOpen((o) => !o)}
+              aria-expanded={sheetOpen}
+              aria-label="Erişim süresi"
+            >
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
                 <circle cx="12" cy="13" r="8" />
                 <path d="M12 9v4l2.5 2M9 2h6" />
@@ -292,8 +353,14 @@ function Home() {
         {sheetOpen && accessLeft != null && (
           <div className="sheet">
             <div className="sheet-inner">
-              <div className="sheet-row"><span>{isFree ? "Ücretsiz pencere bitiyor" : "Erişimin bitiyor"}</span><b>{new Date(expires * 1000).toLocaleString("tr-TR", { dateStyle: "medium", timeStyle: "short" })}</b></div>
-              <div className="sheet-row"><span>Kalan süre</span><b>{fmtAccess(accessLeft)}</b></div>
+              <div className="sheet-row">
+                <span>{isFree ? "Ücretsiz pencere bitiyor" : "Erişimin bitiyor"}</span>
+                <b>{new Date(expires * 1000).toLocaleString("tr-TR", { dateStyle: "medium", timeStyle: "short" })}</b>
+              </div>
+              <div className="sheet-row">
+                <span>Kalan süre</span>
+                <b>{fmtAccess(accessLeft)}</b>
+              </div>
               <p className="sheet-note">Süre bitince sandıklar kilitlenir. Tekrar key almak için yöneticiyle iletişime geç.</p>
             </div>
           </div>
